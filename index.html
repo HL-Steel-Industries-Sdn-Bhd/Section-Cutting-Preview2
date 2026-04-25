@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
+    <title>精准段码分配器 | 自定义段数+剩余条状可视化</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none; /* 避免移动端长按菜单，不影响体验 */
+        }
+
+        body {
+            margin: 0;
+            min-height: 100vh;
+            background: linear-gradient(145deg, #eef2f7 0%, #d4dee9 100%);
+            font-family: system-ui, 'Segoe UI', 'Helvetica Neue', 'Noto Sans', sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+
+        /* 手机竖屏卡片容器 */
+        .card {
+            max-width: 500px;
+            width: 100%;
+            margin: 0 auto;
+            background: rgba(255, 255, 255, 0.96);
+            border-radius: 44px;
+            box-shadow: 0 20px 35px -12px rgba(0, 0, 0, 0.3), 0 1px 3px rgba(0,0,0,0.05);
+            overflow: hidden;
+            padding: 24px 20px 36px;
+            transition: all 0.2s ease;
+        }
+
+        h1 {
+            font-size: 1.6rem;
+            font-weight: 640;
+            margin: 0 0 5px 0;
+            letter-spacing: -0.3px;
+            color: #1e2f3f;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+
+        .badge {
+            font-size: 0.7rem;
+            font-weight: 500;
+            background: #e9edf2;
+            padding: 4px 12px;
+            border-radius: 30px;
+            color: #2c6288;
+        }
+
+        .sub {
+            color: #4c657e;
+            font-size: 0.82rem;
+            margin-bottom: 26px;
+            border-left: 3px solid #2c7da0;
+            padding-left: 12px;
+            font-weight: 450;
+        }
+
+        /* 三栏输入网格 */
+        .input-grid {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+            margin-bottom: 28px;
+            background: #f7fafd;
+            padding: 18px 16px;
+            border-radius: 32px;
+            box-shadow: inset 0 1px 2px #00000008, 0 3px 6px #ffffffb3;
+        }
+
+        .input-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+            align-items: flex-end;
+        }
+
+        .field {
+            flex: 1;
+            min-width: 110px;
+        }
+
+        .field label {
+            display: block;
+            font-size: 0.7rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.4px;
+            color: #2c6d8f;
+            margin-bottom: 6px;
+        }
+
+        .field input {
+            width: 100%;
+            padding: 12px 12px;
+            font-size: 1rem;
+            border: 1.5px solid #cbdde9;
+            border-radius: 24px;
+            background: white;
+            font-weight: 500;
+            transition: 0.2s;
+            outline: none;
+            color: #0a2a3b;
+        }
+
+        .field input:focus {
+            border-color: #2c7da0;
+            box-shadow: 0 0 0 3px rgba(44,125,160,0.2);
+        }
+
+        .field-hint {
+            font-size: 0.65rem;
+            color: #6f8eaa;
+            margin-top: 4px;
+            padding-left: 8px;
+        }
+
+        button {
+            background: #266d8c;
+            border: none;
+            padding: 14px 20px;
+            border-radius: 40px;
+            font-weight: 600;
+            font-size: 1rem;
+            color: white;
+            cursor: pointer;
+            transition: all 0.2s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            box-shadow: 0 6px 12px rgba(0, 0, 0, 0.1);
+            width: 100%;
+            margin-top: 12px;
+        }
+
+        button:active {
+            transform: scale(0.97);
+            background: #1a546f;
+        }
+
+        /* 条状物可视化区域 - 重点：长方形，无圆角 */
+        .viz-section {
+            margin: 28px 0 20px;
+        }
+
+        .stats-bar {
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            margin-bottom: 12px;
+            background: #eef3fc;
+            padding: 10px 16px;
+            border-radius: 28px;
+            flex-wrap: wrap;
+            gap: 8px;
+            font-size: 0.8rem;
+            font-weight: 500;
+            color: #1f506e;
+        }
+
+        .stats-bar span {
+            font-weight: 700;
+            color: #105e82;
+        }
+
+        /* 长方形轨道: 完全直角长方形（无任何圆角） */
+        .bar-track {
+            background: #e2e8f0;
+            height: 64px;
+            width: 100%;
+            position: relative;
+            overflow: hidden;
+            box-shadow: inset 0 1px 3px rgba(0,0,0,0.15), 0 1px 1px rgba(255,255,255,0.5);
+            margin: 12px 0 12px;
+            /* 关键修改: 去掉圆角 */
+            border-radius: 0px;
+        }
+
+        /* 分段容器：flex布局实现精准比例，无圆角 */
+        .bar-segments {
+            display: flex;
+            height: 100%;
+            width: 100%;
+            /* 去掉圆角继承 */
+            border-radius: 0px;
+            overflow: hidden;
+        }
+
+        /* 每一段码样式（完整段 + 余数段）长方形风格 */
+        .segment {
+            height: 100%;
+            background: linear-gradient(135deg, #2c7da0, #1f5e7c);
+            transition: all 0.2s ease;
+            box-shadow: inset 0 1px 0 rgba(255,255,255,0.2);
+            position: relative;
+        }
+
+        /* 余数段采用醒目的斜纹+暖色 (但仍然保持长方形) */
+        .segment-remainder {
+            background: repeating-linear-gradient(45deg, #f4a261, #f4a261 8px, #e76f51 8px, #e76f51 16px);
+            box-shadow: inset 0 0 0 1px rgba(0,0,0,0.05);
+        }
+
+        /* 为了让分段之间有明晰界限，加1px深色分隔线（不影响长方形形状）*/
+        .segment:not(:last-child) {
+            border-right: 1px solid rgba(0, 0, 0, 0.2);
+        }
+
+        /* 分段信息面板 */
+        .segment-info {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 10px;
+            margin-top: 22px;
+            font-size: 0.75rem;
+            background: #ffffffdb;
+            border-radius: 28px;
+            padding: 14px 12px;
+            backdrop-filter: blur(2px);
+        }
+
+        .info-chip {
+            background: #eef2ff;
+            padding: 6px 16px;
+            border-radius: 40px;
+            display: inline-flex;
+            align-items: baseline;
+            gap: 6px;
+            font-weight: 500;
+            color: #1e2f3f;
+        }
+
+        .info-chip strong {
+            color: #266d8c;
+            font-size: 0.9rem;
+        }
+
+        .remainder-chip {
+            background: #ffefdf;
+        }
+
+        .remainder-chip strong {
+            color: #e76f51;
+        }
+
+        .detail-note {
+            background: #eef2f7;
+            border-radius: 24px;
+            padding: 14px 16px;
+            margin-top: 22px;
+            font-size: 0.8rem;
+            text-align: center;
+            color: #2c5a74;
+            font-weight: 500;
+            border-left: 3px solid #f4a261;
+        }
+
+        hr {
+            margin: 10px 0;
+            border: none;
+            height: 1px;
+            background: #cbdde9;
+        }
+
+        @media (max-width: 480px) {
+            .card {
+                padding: 20px 16px 30px;
+            }
+            .bar-track {
+                height: 54px;
+            }
+            .stats-bar {
+                font-size: 0.7rem;
+            }
+            .info-chip {
+                padding: 5px 12px;
+                font-size: 0.7rem;
+            }
+        }
+
+        .empty-message {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: 100%;
+            font-size: 0.85rem;
+            color: #6c819a;
+            background: #f1f5f9;
+            width: 100%;
+        }
+    </style>
+</head>
+<body>
+<div class="card">
+    <h1>
+        🧩 段码分配器
+        <span class="badge">自定义完整段数</span>
+    </h1>
+    <div class="sub">设定总容量、单段大小，再指定“需要的完整段数” → 剩余自动成为余数段。<br>条状为<b>直角长方形</b>，精准反映分配。</div>
+
+    <div class="input-grid">
+        <div class="input-row">
+            <div class="field">
+                <label>📦 总容量 (总量)</label>
+                <input type="number" id="totalCapacity" placeholder="例如: 6000" value="6000" step="1" min="0">
+            </div>
+            <div class="field">
+                <label>🔸 单段大小 (段长)</label>
+                <input type="number" id="segmentSize" placeholder="例如: 850" value="850" step="1" min="1">
+            </div>
+        </div>
+        <div class="input-row">
+            <div class="field">
+                <label>🔢 需要的完整段数</label>
+                <input type="number" id="fullSegmentsCount" placeholder="想要几段？ 例: 4" value="4" step="1" min="0">
+                <div class="field-hint">✨ 指定你想要的完整段数量，剩余容量显示为余数段</div>
+            </div>
+        </div>
+        <button id="updateBtn">
+            📐 更新分段 & 绘制长方形条状
+        </button>
+    </div>
+
+    <div class="viz-section">
+        <div class="stats-bar">
+            <span>📊 总容量: <span id="displayTotal">6000</span></span>
+            <span>📏 单段: <span id="displayUnit">850</span></span>
+            <span>🎯 想要段数: <span id="displayWantedSegments">4</span></span>
+            <span>✅ 实际完整段: <span id="displayActualFull">4</span></span>
+            <span>🔸 剩余余量: <span id="displayRemainderVal">0</span></span>
+        </div>
+
+        <!-- 长方形条状物容器（无圆角） -->
+        <div class="bar-track">
+            <div class="bar-segments" id="barSegmentsContainer">
+                <div class="empty-message">⚙️ 填写数值后点击更新</div>
+            </div>
+        </div>
+
+        <!-- 详细分段描述面板 -->
+        <div class="segment-info" id="segmentInfoPanel">
+            <div class="info-chip">📌 未配置数据</div>
+        </div>
+        <div class="detail-note" id="detailNote">
+            💡 示范: 总容量6000，单段850，想要4段 → 占用量3400，余量2600显示为橙色余数段
+        </div>
+    </div>
+</div>
+
+<script>
+    (function() {
+        // DOM 元素
+        const totalInput = document.getElementById('totalCapacity');
+        const segmentInput = document.getElementById('segmentSize');
+        const wantedSegmentsInput = document.getElementById('fullSegmentsCount');
+        const updateBtn = document.getElementById('updateBtn');
+        const barContainer = document.getElementById('barSegmentsContainer');
+        
+        // 展示字段
+        const displayTotalSpan = document.getElementById('displayTotal');
+        const displayUnitSpan = document.getElementById('displayUnit');
+        const displayWantedSegmentsSpan = document.getElementById('displayWantedSegments');
+        const displayActualFullSpan = document.getElementById('displayActualFull');
+        const displayRemainderValSpan = document.getElementById('displayRemainderVal');
+        const segmentInfoPanel = document.getElementById('segmentInfoPanel');
+        const detailNoteDiv = document.getElementById('detailNote');
+
+        // 辅助: 安全解析非负整数
+        function parseNonNegativeInt(value, defaultValue = 0) {
+            let num = parseInt(value, 10);
+            if (isNaN(num)) return defaultValue;
+            return Math.max(0, num);
+        }
+
+        // 辅助: 解析正数(单段必须 >=1)
+        function parsePositiveInt(value, defaultValue = 1) {
+            let num = parseInt(value, 10);
+            if (isNaN(num)) return defaultValue;
+            return Math.max(1, num);
+        }
+
+        // 核心渲染: 根据 总容量 total, 单段 unit, 期望完整段数 wantedFull
+        // 逻辑:
+        // 1. 实际完整段数 = min(wantedFull, floor(total / unit))  因为不能超过物理最大段数
+        // 2. 完整段占用总量 = 实际完整段数 * unit
+        // 3. 剩余余量 = total - 完整段占用总量 (剩余余量可能大于 unit 也可能小于 unit, 但都作为单独剩余块展示)
+        // 4. 条状物组成: (实际完整段数个) 蓝色段 + 一个余数段(若剩余余量 > 0) 
+        // 特别: 如果剩余余量 == 0 则只有完整段; 如果实际完整段数为0且剩余余量>0则只有一个余数段; 
+        // 如果剩余余量==0且实际完整段数==0 则总容量为0的情况单独处理。
+        function renderSegments(total, unit, wantedFull) {
+            // 边界: 总容量为 0
+            if (total <= 0) {
+                barContainer.innerHTML = `<div class="empty-message">⚠️ 总容量为0，无法分段</div>`;
+                segmentInfoPanel.innerHTML = `<div class="info-chip">📭 总容量为零，无条状内容</div>`;
+                detailNoteDiv.innerHTML = `💡 请将「总容量」设为大于0的值。`;
+                displayTotalSpan.innerText = total;
+                displayUnitSpan.innerText = unit;
+                displayWantedSegmentsSpan.innerText = wantedFull;
+                displayActualFullSpan.innerText = '0';
+                displayRemainderValSpan.innerText = '0';
+                return;
+            }
+            
+            if (unit <= 0) {
+                barContainer.innerHTML = `<div class="empty-message">❌ 单段大小必须 ≥ 1</div>`;
+                segmentInfoPanel.innerHTML = `<div class="info-chip">⚠️ 单段大小无效</div>`;
+                detailNoteDiv.innerHTML = `📐 每段尺寸必须大于等于1。`;
+                displayTotalSpan.innerText = total;
+                displayUnitSpan.innerText = unit;
+                displayWantedSegmentsSpan.innerText = wantedFull;
+                displayActualFullSpan.innerText = '0';
+                displayRemainderValSpan.innerText = '0';
+                return;
+            }
+
+            // 理论最大完整段数 (基于容量)
+            const maxPossibleFull = Math.floor(total / unit);
+            // 用户期望的完整段数，但不能超过最大可能段数，也不能小于0
+            let actualFull = Math.min(wantedFull, maxPossibleFull);
+            if (actualFull < 0) actualFull = 0;
+            
+            // 完整段占用容量
+            const usedByFull = actualFull * unit;
+            // 剩余余量 (剩余的所有容量)
+            let remainder = total - usedByFull;
+            if (remainder < 0) remainder = 0;  // 防御性
+            
+            // 更新统计栏
+            displayTotalSpan.innerText = total;
+            displayUnitSpan.innerText = unit;
+            displayWantedSegmentsSpan.innerText = wantedFull;
+            displayActualFullSpan.innerText = actualFull;
+            displayRemainderValSpan.innerText = remainder;
+            
+            // 准备构建分段数据 (宽度的百分比基于总容量)
+            // 边界: 总容量 > 0 下面使用除法安全
+            const segments = [];
+            
+            // 1. 添加 actualFull 个完整段 (每个宽度占比 unit/total)
+            for (let i = 0; i < actualFull; i++) {
+                segments.push({
+                    type: 'full',
+                    value: unit,
+                    widthPercent: (unit / total) * 100
+                });
+            }
+            
+            // 2. 如果余量 > 0，添加一个余数段（展示剩余所有容量）
+            if (remainder > 0) {
+                segments.push({
+                    type: 'remainder',
+                    value: remainder,
+                    widthPercent: (remainder / total) * 100
+                });
+            }
+            
+            // 极端情况: 总容量>0 但 actualFull==0 且 remainder==0 (不可能,因total>0 unit>0 若actualFull=0 remainder=total>0)
+            // 但万一 total<unit 且 wantedFull=0 也会 remainder=total >0 正常。
+            if (segments.length === 0 && total > 0) {
+                // 保险: 理论上不会进入，但如果用户特殊（例如单位很奇怪）, 兜底一条完整显示全部
+                segments.push({
+                    type: 'remainder',
+                    value: total,
+                    widthPercent: 100
+                });
+            }
+            
+            // 渲染条状: 长方形，无圆角
+            if (segments.length === 0) {
+                barContainer.innerHTML = `<div class="empty-message">⚡ 无有效分段信息</div>`;
+            } else {
+                barContainer.innerHTML = '';
+                for (let idx = 0; idx < segments.length; idx++) {
+                    const seg = segments[idx];
+                    const segDiv = document.createElement('div');
+                    segDiv.className = 'segment';
+                    if (seg.type === 'remainder') {
+                        segDiv.classList.add('segment-remainder');
+                    }
+                    // 宽度百分比，保证精确比例
+                    let widthVal = seg.widthPercent;
+                    // 避免浮点误差导致总和超过100% , 但是flex容器会自然处理，不用过度担心
+                    if (widthVal > 100) widthVal = 100;
+                    if (widthVal < 0) widthVal = 0;
+                    segDiv.style.width = `${widthVal}%`;
+                    segDiv.style.flex = `0 0 ${widthVal}%`;
+                    segDiv.setAttribute('data-value', seg.value);
+                    segDiv.setAttribute('data-type', seg.type);
+                    const titleMsg = seg.type === 'full' ? `完整段: ${seg.value}` : `余数段: ${seg.value} (剩余总量)`;
+                    segDiv.title = titleMsg;
+                    barContainer.appendChild(segDiv);
+                }
+            }
+            
+            // 构建下方详细数据面板
+            buildInfoPanel(actualFull, unit, remainder, total, wantedFull, maxPossibleFull);
+            
+            // 动态备注
+            if (wantedFull > maxPossibleFull && maxPossibleFull >= 0) {
+                detailNoteDiv.innerHTML = `⚠️ 您想要 ${wantedFull} 段，但总容量最多容纳 ${maxPossibleFull} 个整段 (${total}/${unit})。实际已采用最大整段数 ${actualFull}，剩余 ${remainder} 作为余数段。`;
+            } else if (remainder > 0) {
+                detailNoteDiv.innerHTML = `✅ 按照您的设定: 总容量 ${total}，单段 ${unit}，取 ${actualFull} 个完整段 (占用 ${usedByFull})，剩余容量 ${remainder} 作为橙色余数段展示。`;
+            } else if (remainder === 0 && actualFull > 0) {
+                detailNoteDiv.innerHTML = `🎯 完美分配！总容量 ${total} 被 ${actualFull} 个整段精准用完，无余数。`;
+            } else if (actualFull === 0 && remainder > 0) {
+                detailNoteDiv.innerHTML = `📌 您指定的完整段数为 0 (或总容量小于单段尺寸)，全部容量 ${total} 作为单一块余数段展示。`;
+            } else {
+                detailNoteDiv.innerHTML = `📐 条状物已按需求绘制：完整段 × ${actualFull} + 余数段 ${remainder} 。`;
+            }
+        }
+        
+        // 构建底部分段信息卡片，清楚展示段码组成
+        function buildInfoPanel(actualFull, unit, remainder, total, wantedFull, maxPossible) {
+            segmentInfoPanel.innerHTML = '';
+            const wrapper = document.createElement('div');
+            wrapper.style.display = 'flex';
+            wrapper.style.flexWrap = 'wrap';
+            wrapper.style.gap = '10px';
+            wrapper.style.justifyContent = 'center';
+            wrapper.style.width = '100%';
+            
+            // 完整段信息
+            if (actualFull > 0) {
+                const fullChip = document.createElement('div');
+                fullChip.className = 'info-chip';
+                fullChip.innerHTML = `🔷 完整段 × <strong>${actualFull}</strong> &nbsp;| 每段 <strong>${unit}</strong> (共占用 ${actualFull * unit})`;
+                wrapper.appendChild(fullChip);
+            } else {
+                const noFullChip = document.createElement('div');
+                noFullChip.className = 'info-chip';
+                noFullChip.innerHTML = `🔸 完整段数量: <strong>0</strong> ${total > 0 && total < unit ? '(总容量小于单段)' : (wantedFull === 0 ? '(用户设定0段)' : '')}`;
+                wrapper.appendChild(noFullChip);
+            }
+            
+            // 余数段信息
+            if (remainder > 0) {
+                const remainderChip = document.createElement('div');
+                remainderChip.className = 'info-chip remainder-chip';
+                remainderChip.innerHTML = `🍊 余数段容量: <strong>${remainder}</strong> (橙色斜纹区)`;
+                wrapper.appendChild(remainderChip);
+            } else if (actualFull > 0 && remainder === 0) {
+                const exactChip = document.createElement('div');
+                exactChip.className = 'info-chip';
+                exactChip.innerHTML = `✨ 整除无剩余，条状由 ${actualFull} 个完整段组成。`;
+                wrapper.appendChild(exactChip);
+            }
+            
+            // 如果用户期望的段数和实际不同，展示额外信息
+            if (wantedFull !== actualFull && total > 0 && unit > 0) {
+                const noteChip = document.createElement('div');
+                noteChip.className = 'info-chip';
+                noteChip.style.background = '#fff1dd';
+                noteChip.innerHTML = `📌 您想要 ${wantedFull} 个整段，但容量最多支持 ${maxPossible} 个整段 → 实际展示 ${actualFull} 整段 + 剩余容量。`;
+                wrapper.appendChild(noteChip);
+            } else if (wantedFull === actualFull && actualFull > 0 && remainder > 0) {
+                const confirmChip = document.createElement('div');
+                confirmChip.className = 'info-chip';
+                confirmChip.innerHTML = `✔️ 已按您的要求生成 ${actualFull} 个完整段，剩余 ${remainder} 为余数段。`;
+                wrapper.appendChild(confirmChip);
+            }
+            
+            // 总和校验块
+            const totalCheck = actualFull * unit + remainder;
+            if (total > 0) {
+                const verifyChip = document.createElement('div');
+                verifyChip.className = 'info-chip';
+                verifyChip.style.background = '#e0edf5';
+                verifyChip.innerHTML = `🧾 校验: ${totalCheck} = ${total} 总量一致`;
+                wrapper.appendChild(verifyChip);
+            }
+            
+            segmentInfoPanel.appendChild(wrapper);
+            
+            // 附加更多文字描述，当段数量很多时友好
+            if (actualFull > 12) {
+                const extra = document.createElement('div');
+                extra.style.width = '100%';
+                extra.style.textAlign = 'center';
+                extra.style.fontSize = '0.69rem';
+                extra.style.marginTop = '8px';
+                extra.style.color = '#4f7b9c';
+                extra.innerText = `📐 由于完整段数量较多 (${actualFull}段)，每个蓝色小段均按比例精确显示宽度。`;
+                segmentInfoPanel.appendChild(extra);
+            } else if (actualFull === 0 && remainder > 0 && total > 0) {
+                const extra2 = document.createElement('div');
+                extra2.style.width = '100%';
+                extra2.style.textAlign = 'center';
+                extra2.style.fontSize = '0.7rem';
+                extra2.style.marginTop = '6px';
+                extra2.innerText = `🔸 当前无完整段，整条区域为余数段。`;
+                segmentInfoPanel.appendChild(extra2);
+            }
+        }
+        
+        // 主更新逻辑: 从输入框获取值并调用渲染
+        function updateVisualization() {
+            let total = parseNonNegativeInt(totalInput.value, 0);
+            let unit = parsePositiveInt(segmentInput.value, 1);
+            let wantedFull = parseNonNegativeInt(wantedSegmentsInput.value, 0);
+            
+            // 额外一致性修正：确保单段显示>=1
+            if (unit <= 0) {
+                unit = 1;
+                segmentInput.value = 1;
+            }
+            // 总容量为负数兜底
+            if (total < 0) {
+                total = 0;
+                totalInput.value = 0;
+            }
+            // 期望段数若为负数转为0
+            if (wantedFull < 0) {
+                wantedFull = 0;
+                wantedSegmentsInput.value = 0;
+            }
+            
+            // 再次修正: 如果 unit 大于 total 且 wantedFull>0，理论上可以展示0个完整段。交由render逻辑 smart 处理.
+            renderSegments(total, unit, wantedFull);
+        }
+        
+        // 绑定事件 + 初始化示例 (默认总容量6000，单段850，想要4段，展示3400 + 余量2600)
+        function init() {
+            updateBtn.addEventListener('click', (e) => {
+                e.preventDefault();
+                updateVisualization();
+            });
+            // 回车便捷
+            const inputs = [totalInput, segmentInput, wantedSegmentsInput];
+            inputs.forEach(inp => {
+                inp.addEventListener('keypress', (e) => {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        updateVisualization();
+                    }
+                });
+            });
+            // 初识调用展示示例：6000/850/想要4段
+            // 但确保初始输入值为示例展示
+            totalInput.value = 6000;
+            segmentInput.value = 850;
+            wantedSegmentsInput.value = 4;
+            updateVisualization();
+        }
+        
+        init();
+    })();
+</script>
+</body>
+</html>
